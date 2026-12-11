@@ -333,11 +333,13 @@ class TestHaBridgePhase2(unittest.TestCase):
 class TestHttpNotificationServer(unittest.IsolatedAsyncioTestCase):
     async def test_notify_http_server(self):
         """Verify the built-in HTTP server responds to /health and /notify."""
-        server = ha_bridge.NotifyHttpServer(port=8199)
+        server = ha_bridge.NotifyHttpServer(port=0)
         await server.start()
         try:
+            self.assertIsNotNone(server.server, "notification server failed to bind")
+            port = server.server.sockets[0].getsockname()[1]
             # Test /health
-            reader, writer = await asyncio.open_connection("127.0.0.1", 8199)
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
             writer.write(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             await writer.drain()
             resp_bytes = await reader.read(1024)
@@ -347,7 +349,7 @@ class TestHttpNotificationServer(unittest.IsolatedAsyncioTestCase):
             self.assertIn(f'"version": "{ha_bridge.ADDON_VERSION}"'.encode(), resp_bytes)
 
             # Test /notify validation with empty message
-            reader2, writer2 = await asyncio.open_connection("127.0.0.1", 8199)
+            reader2, writer2 = await asyncio.open_connection("127.0.0.1", port)
             payload = json.dumps({"message": ""}).encode("utf-8")
             writer2.write(
                 b"POST /notify HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "
@@ -362,7 +364,7 @@ class TestHttpNotificationServer(unittest.IsolatedAsyncioTestCase):
             self.assertIn(b"400 Bad Request", resp2_bytes)
 
             # Test /notify with valid message when not connected
-            reader3, writer3 = await asyncio.open_connection("127.0.0.1", 8199)
+            reader3, writer3 = await asyncio.open_connection("127.0.0.1", port)
             payload3 = json.dumps({"message": "Garage door opened"}).encode("utf-8")
             writer3.write(
                 b"POST /notify HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "
@@ -394,28 +396,30 @@ class TestHttpNotificationServer(unittest.IsolatedAsyncioTestCase):
 
     async def test_notify_requires_token_from_other_hosts(self):
         """Non-loopback callers must present the shared token; loopback is exempt."""
-        server = ha_bridge.NotifyHttpServer(port=8198)
+        server = ha_bridge.NotifyHttpServer(port=0)
         await server.start()
         body = json.dumps({"message": "hello"}).encode("utf-8")
         try:
+            self.assertIsNotNone(server.server, "notification server failed to bind")
+            port = server.server.sockets[0].getsockname()[1]
             with patch("ha_bridge._is_loopback", return_value=False), \
                     patch.dict(os.environ, {"MUSE_NOTIFY_TOKEN": "s3cret"}):
-                self.assertIn(b"401 Unauthorized", await self._post_notify(8198, body))
+                self.assertIn(b"401 Unauthorized", await self._post_notify(port, body))
                 self.assertIn(b"401 Unauthorized", await self._post_notify(
-                    8198, body, b"Authorization: Bearer wrong\r\n"))
+                    port, body, b"Authorization: Bearer wrong\r\n"))
                 # Authenticated: gets past auth (503 because no Muse session in tests)
                 self.assertIn(b"503 Service Unavailable", await self._post_notify(
-                    8198, body, b"Authorization: Bearer s3cret\r\n"))
+                    port, body, b"Authorization: Bearer s3cret\r\n"))
                 self.assertIn(b"503 Service Unavailable", await self._post_notify(
-                    8198, body, b"X-Muse-Token: s3cret\r\n"))
+                    port, body, b"X-Muse-Token: s3cret\r\n"))
 
             # No token configured at all: remote callers are refused, not waved through
             with patch("ha_bridge._is_loopback", return_value=False), \
                     patch.dict(os.environ, {"MUSE_NOTIFY_TOKEN": ""}):
-                self.assertIn(b"401 Unauthorized", await self._post_notify(8198, body))
+                self.assertIn(b"401 Unauthorized", await self._post_notify(port, body))
 
             # Oversized bodies get a clear error instead of a truncated read
-            reader, writer = await asyncio.open_connection("127.0.0.1", 8198)
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
             writer.write(b"POST /notify HTTP/1.1\r\nContent-Length: 999999\r\n\r\n")
             await writer.drain()
             self.assertIn(b"413", await reader.read(1024))
