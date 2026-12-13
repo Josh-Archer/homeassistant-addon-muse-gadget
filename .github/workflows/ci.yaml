@@ -49,6 +49,18 @@ jobs:
           print('YAML configuration checks passed successfully.')
           "
 
+      - name: Check changelog has one section per version
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CHANGELOG.md at the repo root is a symlink to this file.
+          DUPES="$(grep -E '^## ' muse-gadget/CHANGELOG.md | sort | uniq -d)"
+          if [ -n "$DUPES" ]; then
+            echo "Duplicate changelog sections:"
+            echo "$DUPES"
+            exit 1
+          fi
+
       - name: Build Add-on Docker Container
         shell: bash
         run: |
