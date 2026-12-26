@@ -8,6 +8,7 @@ Provides deep integration between Meta Muse and Home Assistant:
 - Proactive notifications: homeassistant.notify_muse and built-in HTTP webhook on port 8099
 - History: homeassistant.get_history
 - Fuzzy entity lookup: homeassistant.search_entities
+- Assist pipeline bridge: homeassistant.assist (opt-in via assist_enabled)
 - Domain/service scoping via the allowed_domains / blocked_domains / blocked_services options
 - Automatic chat introduction upon connection
 """
@@ -375,6 +376,49 @@ def search_entities(states: list, query: str, limit: int = 10) -> list[dict]:
 
     ranked.sort(key=lambda item: (-item[0], item[1]))
     return [item[2] for item in ranked[:limit]]
+
+
+def assist_enabled() -> bool:
+    """Whether routing intents through Home Assistant Assist is enabled."""
+    return os.environ.get("MUSE_ASSIST_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def process_assist(
+    text: str,
+    language: str | None = None,
+    agent_id: str | None = None,
+    conversation_id: str | None = None,
+) -> dict:
+    """Send a natural-language request to Home Assistant's Assist conversation engine."""
+    payload: dict[str, Any] = {"text": text}
+    if language:
+        payload["language"] = language
+    if agent_id:
+        payload["agent_id"] = agent_id
+    if conversation_id:
+        payload["conversation_id"] = conversation_id
+
+    res = ha_api_call("conversation/process", method="POST", data=payload)
+    if isinstance(res, dict) and "error" in res:
+        return res
+    if not isinstance(res, dict):
+        return {"error": f"Unexpected Assist response: {res}"}
+
+    response = res.get("response")
+    if not isinstance(response, dict):
+        return {"error": f"Unexpected Assist response payload: {res}"}
+
+    speech_block = response.get("speech")
+    plain_block = speech_block.get("plain") if isinstance(speech_block, dict) else None
+    speech = plain_block.get("speech") if isinstance(plain_block, dict) else None
+
+    return {
+        "speech": speech,
+        "response_type": response.get("response_type"),
+        "conversation_id": res.get("conversation_id"),
+        "continue_conversation": bool(res.get("continue_conversation", False)),
+        "data": response.get("data"),
+    }
 
 
 def _http_response(status: bytes, payload: dict) -> bytes:
@@ -804,6 +848,36 @@ def install_ha_tools() -> None:
         "timeout_ms": 15000,
     }
 
+    # 11. homeassistant.assist
+    COMMAND_SPECS["homeassistant.assist"] = {
+        "description": (
+            "Route a natural-language home command or question through Home Assistant's "
+            "Assist conversation engine (POST /api/conversation/process) to run local "
+            "aliases and sentences. Requires 'assist_enabled: true' in the add-on config."
+        ),
+        "required": {
+            "text": {
+                "type": "string",
+                "description": "Natural-language sentence to process, e.g. 'turn off the kitchen lights'.",
+            },
+        },
+        "optional": {
+            "language": {
+                "type": "string",
+                "description": "Optional language code, e.g. 'en'. Defaults to Home Assistant's language.",
+            },
+            "agent_id": {
+                "type": "string",
+                "description": "Optional conversation agent ID, e.g. 'conversation.home_assistant'.",
+            },
+            "conversation_id": {
+                "type": "string",
+                "description": "Optional ID returned by a prior call to continue the same conversation.",
+            },
+        },
+        "timeout_ms": 15000,
+    }
+
     original_run = Executor.run
 
     def patched_run(self: Executor, command: str, params: dict, timeout_ms: int | None = None) -> dict:
@@ -1070,6 +1144,30 @@ def install_ha_tools() -> None:
             if isinstance(res, dict) and "error" in res:
                 return error(res["error"])
             return ok({"rendered": res})
+
+        if command == "homeassistant.assist":
+            if not assist_enabled():
+                return error(
+                    "Home Assistant Assist bridge is disabled. "
+                    "Set 'assist_enabled: true' in the Muse Gadget add-on configuration to enable it."
+                )
+            text = str(params.get("text", "")).strip()
+            if not text:
+                return error("'text' is required.")
+
+            language = str(params.get("language") or "").strip() or None
+            agent_id = str(params.get("agent_id") or "").strip() or None
+            conversation_id = str(params.get("conversation_id") or "").strip() or None
+
+            res = process_assist(
+                text,
+                language=language,
+                agent_id=agent_id,
+                conversation_id=conversation_id,
+            )
+            if "error" in res:
+                return error(res["error"])
+            return ok(res)
 
         return original_run(self, command, params, timeout_ms)
 

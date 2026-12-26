@@ -49,6 +49,7 @@ class TestHaBridgePhase2(unittest.TestCase):
             "homeassistant.render_template",
             "homeassistant.get_history",
             "homeassistant.search_entities",
+            "homeassistant.assist",
         ]
         for tool in expected_tools:
             self.assertIn(tool, COMMAND_SPECS, f"Tool {tool} must be in COMMAND_SPECS")
@@ -328,6 +329,99 @@ class TestHaBridgePhase2(unittest.TestCase):
         self.assertNotIn("sensor.weather_temp", entity_ids)
         self.assertNotIn("sensor.bathroom_humidity", entity_ids)
         self.assertNotIn("sensor.current_weather", entity_ids)
+
+    @patch("ha_bridge.ha_api_call")
+    def test_assist_disabled_by_default(self, mock_api):
+        """homeassistant.assist refuses calls unless assist_enabled is turned on."""
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MUSE_ASSIST_ENABLED", None)
+            res = self.executor.run("homeassistant.assist", {"text": "turn off the lights"})
+        self.assertFalse(res.get("ok"))
+        self.assertIn("assist_enabled", json.dumps(res))
+        mock_api.assert_not_called()
+
+    @patch("ha_bridge.ha_api_call")
+    def test_assist_processes_command_and_optional_params(self, mock_api):
+        """homeassistant.assist calls conversation/process and extracts speech/metadata."""
+        mock_api.return_value = {
+            "response": {
+                "response_type": "action_done",
+                "speech": {"plain": {"speech": "Turned off the lights", "extra_data": None}},
+                "data": {"success": [{"name": "Living Room", "type": "area", "id": "living_room"}], "failed": []},
+            },
+            "conversation_id": "conv-123",
+            "continue_conversation": False,
+        }
+        with patch.dict(os.environ, {"MUSE_ASSIST_ENABLED": "1"}):
+            res = self.executor.run("homeassistant.assist", {"text": "turn off the lights"})
+        self.assertTrue(res.get("ok"))
+        mock_api.assert_called_with(
+            "conversation/process",
+            method="POST",
+            data={"text": "turn off the lights"},
+        )
+        out = res.get("payload", {})
+        self.assertEqual(out["speech"], "Turned off the lights")
+        self.assertEqual(out["response_type"], "action_done")
+        self.assertEqual(out["conversation_id"], "conv-123")
+        self.assertFalse(out["continue_conversation"])
+        self.assertEqual(out["data"]["success"][0]["id"], "living_room")
+
+        with patch.dict(os.environ, {"MUSE_ASSIST_ENABLED": "true"}):
+            res2 = self.executor.run("homeassistant.assist", {
+                "text": "what about now?",
+                "language": "en",
+                "agent_id": "conversation.home_assistant",
+                "conversation_id": "conv-123",
+            })
+        self.assertTrue(res2.get("ok"))
+        mock_api.assert_called_with(
+            "conversation/process",
+            method="POST",
+            data={
+                "text": "what about now?",
+                "language": "en",
+                "agent_id": "conversation.home_assistant",
+                "conversation_id": "conv-123",
+            },
+        )
+
+    @patch("ha_bridge.ha_api_call")
+    def test_assist_validation_and_errors(self, mock_api):
+        """homeassistant.assist validates text and surfaces HA or schema errors."""
+        with patch.dict(os.environ, {"MUSE_ASSIST_ENABLED": "1"}):
+            self.assertFalse(self.executor.run("homeassistant.assist", {"text": "   "}).get("ok"))
+            mock_api.assert_not_called()
+
+            mock_api.return_value = {"error": "Home Assistant HTTP 500: boom"}
+            res = self.executor.run("homeassistant.assist", {"text": "hi"})
+            self.assertFalse(res.get("ok"))
+            self.assertIn("500", json.dumps(res))
+
+            mock_api.return_value = "plain text"
+            self.assertFalse(self.executor.run("homeassistant.assist", {"text": "hi"}).get("ok"))
+
+            mock_api.return_value = {"response": "not a dict"}
+            self.assertFalse(self.executor.run("homeassistant.assist", {"text": "hi"}).get("ok"))
+
+    def test_entrypoint_export_assist_option(self):
+        """entrypoint.export_assist_option forwards boolean values only."""
+        import entrypoint
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MUSE_ASSIST_ENABLED", None)
+            entrypoint.export_assist_option({})
+            self.assertNotIn("MUSE_ASSIST_ENABLED", os.environ)
+
+            entrypoint.export_assist_option({"assist_enabled": True})
+            self.assertEqual(os.environ["MUSE_ASSIST_ENABLED"], "1")
+
+            entrypoint.export_assist_option({"assist_enabled": False})
+            self.assertEqual(os.environ["MUSE_ASSIST_ENABLED"], "0")
+
+            os.environ.pop("MUSE_ASSIST_ENABLED", None)
+            entrypoint.export_assist_option({"assist_enabled": "yes"})
+            self.assertNotIn("MUSE_ASSIST_ENABLED", os.environ)
 
 
 class TestHttpNotificationServer(unittest.IsolatedAsyncioTestCase):
