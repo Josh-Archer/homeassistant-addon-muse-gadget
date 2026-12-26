@@ -49,7 +49,7 @@ To make Meta Muse the most capable, natural, and seamless personal AI assistant 
 
 ---
 
-### Phase 3: Conversational Intelligence & Assist Pipeline *(Target: v1.2.0)*
+### Phase 3: Conversational Intelligence & Assist Pipeline *(Target: v1.3.0)*
 *Goal: Hybrid intelligence leveraging both Home Assistant Assist and Meta Muse.*
 
 - [ ] **Home Assistant Assist Pipeline Bridge**:
@@ -63,7 +63,7 @@ To make Meta Muse the most capable, natural, and seamless personal AI assistant 
 
 ---
 
-### Phase 4: Lovelace UI Card & Multi-User Governance *(Target: v1.3.0)*
+### Phase 4: Lovelace UI Card & Multi-User Governance *(Target: v1.4.0)*
 *Goal: Native dashboard monitoring, security scoping, and user controls.*
 
 - [ ] **Home Assistant Dashboard Card**:
