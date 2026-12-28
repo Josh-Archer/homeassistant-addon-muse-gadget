@@ -30,6 +30,7 @@ options:
   blocked_services:
     - homeassistant.stop
     - homeassistant.restart
+  assist_enabled: false
 schema:
   sdk_token: str
   ha_url: str?
@@ -42,3 +43,4 @@ schema:
     - str
   blocked_services:
     - str
+  assist_enabled: bool?

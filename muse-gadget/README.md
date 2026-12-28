@@ -4,7 +4,7 @@ Connect your Home Assistant setup directly to your personal **Meta Muse AI agent
 
 ## Features
 
-- **Native Home Assistant Tools**: Exposes typed tools (`homeassistant.call_service`, `homeassistant.get_state`, `homeassistant.list_states`, `homeassistant.list_areas`, `homeassistant.get_area_devices`, `homeassistant.get_energy`, `homeassistant.notify_muse`, `homeassistant.render_template`, `homeassistant.get_history`, `homeassistant.search_entities`) directly to your Muse agent in the cloud.
+- **Native Home Assistant Tools**: Exposes typed tools (`homeassistant.call_service`, `homeassistant.get_state`, `homeassistant.list_states`, `homeassistant.list_areas`, `homeassistant.get_area_devices`, `homeassistant.get_energy`, `homeassistant.notify_muse`, `homeassistant.render_template`, `homeassistant.get_history`, `homeassistant.search_entities`, `homeassistant.assist`) directly to your Muse agent in the cloud.
 - **Area & Room Intelligence**: Query rooms, list devices by area, and control entire rooms in a single voice command (*"Turn off everything in the bedroom"*).
 - **Proactive Push Notifications (`notify.muse`)**: Send natural-language alerts and automation updates straight from Home Assistant into your Meta Muse mobile chat via a local HTTP webhook (`POST /notify` on port 8099) or CLI (`muse-notify`).
 - **Energy & Power Telemetry**: Ask Muse real-time questions about your solar generation, home battery state of charge, and total grid power draw.
@@ -37,8 +37,9 @@ In Home Assistant, navigate to **Settings > Add-ons (or Apps) > Muse Gadget > Co
 | `allowed_domains` | `list` | No | If non-empty, Muse can only see and control entities in these domains (e.g. `light`, `climate`). Empty means all domains. |
 | `blocked_domains` | `list` | No | Domains Muse may read but never control. Defaults to `lock`, `alarm_control_panel`, `hassio`. Remove an entry to permit it. |
 | `blocked_services` | `list` | No | Individual services Muse may never call. Defaults to `homeassistant.stop`, `homeassistant.restart`. |
+| `assist_enabled` | `bool` | No | Opt-in toggle for `homeassistant.assist` (`POST /api/conversation/process`). Defaults to `false`. |
 
-> **Note:** `homeassistant.render_template` evaluates arbitrary templates, so it can still read the state of entities outside `allowed_domains`. Scoping restricts what Muse can *control* and what the listing tools return.
+> **Note:** `homeassistant.render_template` evaluates arbitrary templates, so it can still read the state of entities outside `allowed_domains`. Scoping restricts what Muse can *control* and what the listing tools return. Similarly, when `assist_enabled` is `true`, `homeassistant.assist` acts on whatever entities are exposed to Assist in Home Assistant, independent of `allowed_domains` and `blocked_domains`.
 
 ---
 

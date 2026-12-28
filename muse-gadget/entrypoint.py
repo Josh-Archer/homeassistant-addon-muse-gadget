@@ -72,6 +72,13 @@ def export_scoping_options(options: dict) -> None:
             os.environ[env_name] = ",".join(str(v).strip() for v in value if str(v).strip())
 
 
+def export_assist_option(options: dict) -> None:
+    """Forward the opt-in Assist pipeline toggle to the bridge."""
+    value = options.get("assist_enabled")
+    if isinstance(value, bool):
+        os.environ["MUSE_ASSIST_ENABLED"] = "1" if value else "0"
+
+
 def main() -> int:
     log.info("Starting Home Assistant Muse Gadget Add-on...")
 
@@ -101,6 +108,7 @@ def main() -> int:
         os.environ["HA_TOKEN"] = ha_token
 
     export_scoping_options(options)
+    export_assist_option(options)
 
     notify_token = resolve_notify_token(options)
     os.environ["MUSE_NOTIFY_TOKEN"] = notify_token
