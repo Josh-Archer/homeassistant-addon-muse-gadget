@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- **New tools**:
+  - `homeassistant.assist`: sends a natural-language command or question to Home Assistant's Assist conversation engine, so Muse can use your local aliases and sentences ([#22](https://github.com/Josh-Archer/homeassistant-addon-muse-gadget/pull/22)). It is off by default; set the new `assist_enabled` option to `true` to use it.
+- **Security**:
+  - When `assist_enabled` is on, `homeassistant.assist` acts on every entity exposed to Assist in Home Assistant, regardless of `allowed_domains` and `blocked_domains`. Review what you expose to Assist, especially locks and alarm panels, before turning it on.
+
 ## 1.2.1
 
 - **Security**:
